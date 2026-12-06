@@ -36,16 +36,41 @@ export function linearVerticalFt(shape, cond) {
 }
 
 /**
- * The height, in feet, that a wall (surface_area) measurement is quantified
- * at.
+ * The height a wall (surface_area) measurement is quantified at, and where
+ * that height came from. Every surface that prices or reports a wall goes
+ * through here, so the height a report quotes is the height the area was
+ * computed from.
  *
- * A wall takes its condition's height by default. A wall may also carry a
- * height of its own -- see `height_ft` / `height_source` on the shape record
- * in `model.js`.
+ *   height_source "override"   the wall's own `height_ft`, 0 included. A
+ *                              stated zero is a stated height: zero wall
+ *                              area, and it never falls back.
+ *   height_source "condition"  the condition's height; the wall's own
+ *                              `height_ft`, if any, is not meaningful.
+ *   no height_source           a record written before the field existed.
+ *                              The build that wrote it priced the wall at
+ *                              its own `height_ft` when that was a positive
+ *                              number and at the condition's otherwise, so
+ *                              that is what it still means.
+ *
+ * A condition with no usable height gives 0, never a negative or NaN.
+ *
+ * @returns {{ height_ft: number, source: "condition" | "override" }}
  */
+export function resolveWallHeight(shape, cond) {
+  const own = numOrNull(shape?.height_ft);
+  const src = shape?.height_source;
+  const ownApplies =
+    src === "override" ? own != null && own >= 0
+    : src === "condition" ? false
+    : own != null && own > 0;
+  if (ownApplies) return { height_ft: own, source: "override" };
+  const fromCond = numOrNull(cond?.height_ft);
+  return { height_ft: fromCond != null && fromCond > 0 ? fromCond : 0, source: "condition" };
+}
+
+/** The height, in feet, a wall is quantified at. See `resolveWallHeight`. */
 export function wallHeightFt(shape, cond) {
-  const own = Number(shape?.height_ft);
-  return own || Number(cond?.height_ft) || 0;
+  return resolveWallHeight(shape, cond).height_ft;
 }
 
 /**
@@ -112,7 +137,9 @@ export function needsMetrics(shape) {
     case "deduct":
       return c.area_sf == null && n >= 3;
     case "surface_area":
-      return !c.area_sf && n >= 2;
+      // a wall at a stated height of 0 has a measured area of 0: that is a
+      // number, not a gap, and it must not be re-priced at load
+      return c.area_sf == null && n >= 2;
     case "linear":
       return c.perimeter_lf == null && n >= 2;
     default:

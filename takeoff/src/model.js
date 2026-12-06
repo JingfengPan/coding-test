@@ -39,7 +39,8 @@
 //                            scale at the time they were written
 //   label         string     room / phase / area this measurement belongs to
 //
-//   height_ft     number|null   surface_area only -- see below
+//   height_ft     number        surface_area only, when height_source is
+//                               "override" -- see below
 //   height_source "condition" | "override"  surface_area only -- see below
 //   rise_ft       number|null   linear only; overrides the condition, even 0
 //   drop_ft       number|null   linear only; overrides the condition, even 0
@@ -48,7 +49,7 @@
 //   origin        ShapeOrigin
 //
 // ---------------------------------------------------------------------------
-// Wall height (in progress)
+// Wall height
 // ---------------------------------------------------------------------------
 // Walls used to be quantified at their condition's height and nothing else.
 // Estimators need a height per wall: a stair soffit is not the room, and a
@@ -59,12 +60,18 @@
 //
 //   height_source: "condition"  the wall follows its condition's height and
 //                               re-flows when the condition's height changes.
-//                               `height_ft` is not meaningful in this state.
+//                               `height_ft` is not meaningful in this state
+//                               and is not written.
 //   height_source: "override"   the wall states its own height in `height_ft`
-//                               and the condition's height does not reach it.
+//                               (feet, >= 0) and the condition's height does
+//                               not reach it. 0 is a stated height: zero wall
+//                               area, the length still counts.
 //
-// A shape written before these fields existed carries neither; it means
-// "condition". See TASK_SPECIFICATION.md for the behaviour still owed.
+// A shape written before these fields existed carries no `height_source`.
+// The build that wrote it priced a wall at its own `height_ft` when that was
+// a positive number and at its condition's otherwise, so that is what such a
+// record means: see `resolveWallHeight` in pricing.js, the one place this is
+// decided.
 //
 // ---------------------------------------------------------------------------
 // ShapeOrigin

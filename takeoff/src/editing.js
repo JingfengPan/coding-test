@@ -6,7 +6,7 @@
 // Every operation here returns NEW records; nothing mutates in place. The
 // caller owns the shape list.
 
-import { priceShape } from "./pricing.js";
+import { priceShape, resolveWallHeight } from "./pricing.js";
 import { mintId } from "./model.js";
 
 /**
@@ -94,16 +94,23 @@ export function setWallHeight(shape, heightFt, sheet, cond) {
   return { ...next, computed: priceShape(next, sheet.dims, sheet.feet_per_px, cond) };
 }
 
-/** Put a wall back on its condition's height. */
+/**
+ * Put a wall back on its condition's height. The wall's own height is
+ * REMOVED, not zeroed: "no height of its own" and "a height of 0" are
+ * different states and a zero left behind would read as the second one.
+ */
 export function clearWallHeight(shape, sheet, cond) {
   if (shape.measure_role !== "surface_area") return shape;
-  const next = { ...shape, height_ft: 0, height_source: "condition" };
+  const { height_ft: _dropped, ...rest } = shape;
+  const next = { ...rest, height_source: "condition" };
   return { ...next, computed: priceShape(next, sheet.dims, sheet.feet_per_px, cond) };
 }
 
 /**
  * Change a condition's default wall height and re-flow the walls that follow
- * it. Sheets are keyed by id so each wall reprices against its own scale.
+ * it. A wall that states its own height does not follow it and is returned
+ * untouched. Sheets are keyed by id so each wall reprices against its own
+ * scale.
  */
 export function changeConditionHeight(conditions, shapes, conditionId, heightFt, sheets) {
   const h = Number(heightFt);
@@ -119,6 +126,7 @@ export function changeConditionHeight(conditions, shapes, conditionId, heightFt,
   const nextShapes = shapes.map((s) => {
     if (s.condition_id !== conditionId) return s;
     if (s.measure_role !== "surface_area") return s;
+    if (resolveWallHeight(s, condById.get(s.condition_id)).source === "override") return s;
     const sheet = sheetById.get(s.sheet_id);
     if (!sheet || !sheet.feet_per_px) return s;
     return {
