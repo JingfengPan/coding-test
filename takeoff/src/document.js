@@ -11,9 +11,10 @@
 //      moving. Fields gained since are absent, not wrong.
 
 import { TAKEOFF_SCHEMA } from "./constants.js";
-import { priceShape, needsMetrics } from "./pricing.js";
+import { priceShape, needsMetrics, resolveWallHeight } from "./pricing.js";
 import { repairConditionMultipliers } from "./multiplier.js";
-import { validateShape, validateCondition } from "./model.js";
+import { validateShape, validateCondition, isHeightSource } from "./model.js";
+import { numOrNull, round2 } from "./num.js";
 
 /** The condition keys a saved document carries. */
 const CONDITION_KEYS = [
@@ -24,8 +25,8 @@ const CONDITION_KEYS = [
 /** The shape keys a saved document carries. */
 const SHAPE_KEYS = [
   "id", "sheet_id", "condition_id", "measure_role", "verts_norm",
-  "verts_norm_voids", "computed", "label", "height_ft", "rise_ft", "drop_ft",
-  "cuts_shape_id", "origin",
+  "verts_norm_voids", "computed", "label", "height_ft", "height_source",
+  "rise_ft", "drop_ft", "cuts_shape_id", "origin",
 ];
 
 const pick = (obj, keys) => {
@@ -33,6 +34,86 @@ const pick = (obj, keys) => {
   for (const k of keys) if (obj[k] !== undefined) out[k] = obj[k];
   return out;
 };
+
+/**
+ * One shape as it is written to disk. A wall on its condition's height has
+ * no height of its own, so a leftover `height_ft` is not written: on disk it
+ * could only be misread as one.
+ */
+function serializeShape(s) {
+  const out = pick(s, SHAPE_KEYS);
+  if (out.measure_role === "surface_area" && out.height_source === "condition") {
+    delete out.height_ft;
+  }
+  return out;
+}
+
+/**
+ * Bring one wall's height fields to the current contract at load, WITHOUT
+ * moving any number it carries.
+ *
+ *   - an unknown `height_source`, or "override" with no usable height, is
+ *     read as a record that names no source (and the operator is told);
+ *   - "condition" drops a leftover `height_ft`, which is not meaningful;
+ *   - a record with no source (written before the field existed) gets the
+ *     source the build that wrote it used: its own `height_ft` when that is
+ *     a positive number, the condition's otherwise;
+ *   - and for that last case only, the stored area is checked against the
+ *     height just decided on. If they disagree, the stored area is what the
+ *     operator has been looking at, so the height it implies becomes the
+ *     wall's own and the operator is told. Otherwise the next recalibration
+ *     or condition change would quietly re-price the wall.
+ *
+ * @returns {{ shape: object, note: string | null }}
+ */
+export function migrateWallHeight(shape, cond) {
+  let s = { ...shape };
+  const notes = [];
+
+  if (s.height_source !== undefined && !isHeightSource(s.height_source)) {
+    notes.push(`unknown height source ${JSON.stringify(s.height_source)}`);
+    delete s.height_source;
+  }
+  if (s.measure_role !== "surface_area") {
+    return { shape: s, note: notes.length ? `Measurement ${s.id}: ${notes.join("; ")}.` : null };
+  }
+  if (s.height_source === "override") {
+    const own = numOrNull(s.height_ft);
+    if (own == null || own < 0) {
+      notes.push(`its own height ${JSON.stringify(s.height_ft)} is not a height`);
+      delete s.height_source;
+    } else {
+      s.height_ft = own;
+    }
+  }
+  if (s.height_source === "condition") {
+    delete s.height_ft;
+  } else if (s.height_source === undefined) {
+    const { height_ft, source } = resolveWallHeight(s, cond);
+    if (source === "override") s = { ...s, height_ft, height_source: "override" };
+    else {
+      delete s.height_ft;
+      s.height_source = "condition";
+    }
+    const c = s.computed || {};
+    const lf = numOrNull(c.perimeter_lf);
+    const area = numOrNull(c.area_sf);
+    if (lf != null && lf > 0 && area != null) {
+      // area is LF x height from the UNROUNDED length, and perimeter_lf is
+      // rounded to the cent: allow for that, and nothing more
+      const tol = 0.005 * height_ft + 0.011;
+      if (Math.abs(area - lf * height_ft) > tol) {
+        const implied = Math.round((area / lf) * 1e4) / 1e4;
+        s = { ...s, height_ft: implied, height_source: "override" };
+        notes.push(
+          `stored ${round2(area)} SF over ${round2(lf)} LF was priced at ${implied} ft, ` +
+          `not the ${height_ft} ft its record names; kept at ${implied} ft as its own height`,
+        );
+      }
+    }
+  }
+  return { shape: s, note: notes.length ? `Wall ${s.id}: ${notes.join("; ")}.` : null };
+}
 
 /** Serialize the in-memory project into the saved document shape. */
 export function buildTakeoffDocument({
@@ -54,7 +135,7 @@ export function buildTakeoffDocument({
       ...(s.scale_confirmed === false ? { scale_confirmed: false } : {}),
     })),
     conditions: conditions.map((c) => pick(c, CONDITION_KEYS)),
-    shapes: shapes.map((s) => pick(s, SHAPE_KEYS)),
+    shapes: shapes.map(serializeShape),
   };
 }
 
@@ -92,9 +173,15 @@ export function parseTakeoffDocument(raw) {
     if (errs.length) notes.push(`Condition ${c?.id}: ${errs.join("; ")}`);
   }
 
+  const condById = new Map(conditions.map((c) => [c?.id, c]));
   const shapes = [];
   for (const s of raw.shapes || []) {
-    const kept = pick(s, SHAPE_KEYS);
+    if (!s || typeof s !== "object") {
+      notes.push("Dropped a measurement: shape is not an object");
+      continue;
+    }
+    const { shape: kept, note } = migrateWallHeight(pick(s, SHAPE_KEYS), condById.get(s.condition_id));
+    if (note) notes.push(note);
     const errs = validateShape(kept);
     if (errs.length) {
       notes.push(`Dropped a measurement: ${errs.join("; ")}`);
