@@ -10,8 +10,42 @@ import { priceShape, resolveWallHeight } from "./pricing.js";
 import { mintId } from "./model.js";
 
 /**
+ * What a wall states about its own height, made explicit, for a copy to
+ * carry. A wall with a height of its own (0 included) carries it; a wall on
+ * its condition carries only that fact, so it keeps following whichever
+ * condition it lands on.
+ */
+function ownHeightFields(shape) {
+  if (shape.measure_role !== "surface_area") return {};
+  // the condition does not enter into WHETHER a wall has its own height
+  const { height_ft, source } = resolveWallHeight(shape, undefined);
+  return source === "override"
+    ? { height_ft, height_source: "override" }
+    : { height_source: "condition" };
+}
+
+/**
+ * The vertical legs a linear run states for itself. A DERIVED run (a base
+ * minted from a room's perimeter) is a floor-level line by construction and
+ * never takes its condition's legs. Its derivation does not travel with a
+ * copy, so the copy states "no legs" outright -- otherwise the copy would
+ * quietly pick up the condition's rise and drop and measure longer than the
+ * run it was copied from.
+ */
+function ownLegFields(shape) {
+  if (shape.measure_role !== "linear") return {};
+  if (shape.origin?.derived) return { rise_ft: 0, drop_ft: 0 };
+  return {
+    ...(shape.rise_ft != null ? { rise_ft: shape.rise_ft } : {}),
+    ...(shape.drop_ft != null ? { drop_ft: shape.drop_ft } : {}),
+  };
+}
+
+/**
  * Lift a shape onto the clipboard. The clipboard entry is deliberately not a
  * whole shape: ids, provenance and cut-out links do not travel with a copy.
+ * What the shape states about itself does -- a wall's own height, a run's
+ * own legs -- because that is not measured off the drawing.
  */
 export function copyShape(shape) {
   if (!shape) return null;
@@ -22,9 +56,8 @@ export function copyShape(shape) {
     verts_norm_voids: (shape.verts_norm_voids || []).map((r) => r.map((v) => [...v])),
     label: shape.label,
     from_sheet: shape.sheet_id,
-    ...(shape.height_ft ? { height_ft: shape.height_ft } : {}),
-    ...(shape.rise_ft != null ? { rise_ft: shape.rise_ft } : {}),
-    ...(shape.drop_ft != null ? { drop_ft: shape.drop_ft } : {}),
+    ...ownHeightFields(shape),
+    ...ownLegFields(shape),
   };
 }
 
@@ -32,7 +65,9 @@ export function copyShape(shape) {
  * Drop clipboard entries onto a sheet.
  *
  * Pasting onto the SAME sheet nudges the copy so it is visible; pasting onto
- * another sheet keeps the same relative position.
+ * another sheet keeps the same relative position. Either way the copy is
+ * priced from its geometry against the TARGET sheet's scale: lengths are
+ * re-measured, stated values (a wall's own height) are kept.
  */
 export function pasteShapes(clipboard, target, conditions, offset = 0.03) {
   const conds = new Map((conditions || []).map((c) => [c.id, c]));
@@ -58,7 +93,8 @@ export function pasteShapes(clipboard, target, conditions, offset = 0.03) {
       verts_norm: verts,
       ...(voids.length ? { verts_norm_voids: voids } : {}),
       ...(entry.label ? { label: entry.label } : {}),
-      ...(entry.height_ft ? { height_ft: entry.height_ft } : {}),
+      ...(entry.height_source ? { height_source: entry.height_source } : {}),
+      ...(entry.height_ft != null ? { height_ft: entry.height_ft } : {}),
       ...(entry.rise_ft != null ? { rise_ft: entry.rise_ft } : {}),
       ...(entry.drop_ft != null ? { drop_ft: entry.drop_ft } : {}),
       origin: { method: "manual", copied: true },
