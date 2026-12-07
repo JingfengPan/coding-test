@@ -49,9 +49,11 @@ class Wire(DraftObject):
             return
         pts = list(obj.Points)
         if len(pts) < 2:
-            self.props_changed_clear()
-            return
-        shape = Part.makePolygon(pts, closed=bool(obj.Closed))
+            # Fewer than two points make no edge: that is an answer too, so
+            # an empty shape is published rather than the last one kept.
+            shape = Part.makeCompound([])
+        else:
+            shape = Part.makePolygon(pts, closed=bool(obj.Closed))
         obj.Shape = shape
         obj.Length = shape.Length
         obj.Area = shape.Area

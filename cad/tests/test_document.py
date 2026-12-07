@@ -79,5 +79,42 @@ class TestDocument(unittest.TestCase):
         self.assertTrue(w.Placement.Base.isEqual(App.Vector(), 1e-9))
 
 
+class TestAWireOfFewerThanTwoPoints(unittest.TestCase):
+    """Fewer than two points make no edge. That is an answer: the wire
+    publishes an empty shape, Length 0 and Area 0, and whatever reads it
+    follows, rather than keeping what the last two-point recompute left."""
+
+    def setUp(self):
+        self.doc = App.newDocument("test")
+        App.ActiveDocument = self.doc
+        self.w = make_rectangle(10, 5, doc=self.doc)  # Length 30, Area 50
+        self.arr = make_ortho_array(self.w, n_x=2, n_y=1, n_z=1, doc=self.doc)
+        self.doc.recompute()
+
+    def reduce_to(self, points):
+        self.w.Points = points
+        self.doc.recompute()
+
+    def assertEmpty(self):
+        self.assertEqual(self.w.Shape.Points, [])
+        self.assertEqual(self.w.Length, 0)
+        self.assertEqual(self.w.Area, 0)
+        self.assertEqual(self.arr.Shape.Points, [])
+
+    def test_one_point(self):
+        self.reduce_to([App.Vector(1, 2, 0)])
+        self.assertEmpty()
+
+    def test_no_points(self):
+        self.reduce_to([])
+        self.assertEmpty()
+
+    def test_given_points_again_it_builds_again(self):
+        self.reduce_to([App.Vector(1, 2, 0)])
+        self.reduce_to([App.Vector(0, 0, 0), App.Vector(3, 4, 0)])
+        self.assertAlmostEqual(self.w.Length, 5)
+        self.assertEqual(len(self.arr.Shape.Points), 4)
+
+
 if __name__ == "__main__":
     unittest.main()
