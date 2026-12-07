@@ -271,6 +271,75 @@ class TestPolarAndCircularCounts(unittest.TestCase):
                                         doc=self.doc))
 
 
+class TestCircularArrayFrames(unittest.TestCase):
+    """A circular array's Center and Axis are global, as a polar array's
+    are: each ring is the base pushed out by the ring's radius, then turned
+    about the global axis through the global centre. The answer must not
+    depend on where the base sits or how it is turned -- the identity
+    placement is the one case where a local reading would agree."""
+
+    def setUp(self):
+        self.doc = App.newDocument("test")
+        App.ActiveDocument = self.doc
+        self.rect = make_rectangle(10, 5, doc=self.doc)
+
+    def place(self, base, rot=App.Rotation()):
+        self.rect.Placement = App.Placement(base, rot)
+        self.doc.recompute()
+
+    def ring(self, center=App.Vector(0, 0, 0), axis=App.Vector(0, 0, 1)):
+        """Ring 1 of a circular array, r 50 and tangential 100: 3 elements,
+        since floor(2 * pi * 50 / 100) = 3."""
+        a = make_circular_array(self.rect, r_distance=50, tan_distance=100,
+                                number=2, center=center, axis=axis, doc=self.doc)
+        self.assertEqual(a.Count, 4)
+        return a.PlacementList[1:]
+
+    def test_a_turned_base_keeps_the_ring_square_to_the_axis(self):
+        self.place(App.Vector(0, 0, 0), App.Rotation(App.Vector(1, 0, 0), 90))
+        for p in self.ring():
+            self.assertAlmostEqual(p.Base.z, 0, places=9)
+            self.assertAlmostEqual(p.Base.Length, 50, places=9)
+
+    def test_a_base_on_the_centre_has_its_rings_at_their_radius(self):
+        centre = App.Vector(100, 20, 0)
+        self.place(centre)
+        for p in self.ring(center=centre):
+            self.assertAlmostEqual((p.Base - centre).Length, 50, places=9)
+
+    def test_a_base_off_the_centre_turns_about_the_centre(self):
+        # pushed out by 50 along -x from x 100 is x 50, then turned about
+        # the origin in steps of 120 degrees
+        self.place(App.Vector(100, 0, 0))
+        got = sorted((round(p.Base.x, 6), round(p.Base.y, 6)) for p in self.ring())
+        h = round(50 * math.sin(math.radians(120)), 6)
+        self.assertEqual(got, sorted([(50.0, 0.0), (-25.0, h), (-25.0, -h)]))
+
+    def test_a_ring_matches_a_polar_array_of_the_pushed_out_base(self):
+        # base moved and turned; a polar array of 3 over 360 degrees of the
+        # base pushed out by 50 must give exactly ring 1
+        rot = App.Rotation(App.Vector(1, 1, 0), 40)
+        start = App.Vector(30, -20, 7)
+        centre = App.Vector(5, 5, 0)
+        axis = App.Vector(0, 0, 1)
+        self.place(start, rot)
+        ring = self.ring(center=centre, axis=axis)
+        pushed = make_rectangle(10, 5, doc=self.doc)
+        pushed.Placement = App.Placement(start + App.Vector(-50, 0, 0), rot)
+        self.doc.recompute()
+        polar = make_polar_array(pushed, number=3, angle=360, center=centre,
+                                 axis=axis, doc=self.doc)
+        self.assertEqual(len(ring), len(polar.PlacementList))
+        for want in polar.PlacementList:
+            self.assertTrue(any(p.isSame(want, 1e-9) for p in ring), f"{want} not in ring")
+
+    def test_an_identity_base_is_unchanged(self):
+        self.place(App.Vector(0, 0, 0))
+        got = sorted((round(p.Base.x, 6), round(p.Base.y, 6)) for p in self.ring())
+        h = round(50 * math.sin(math.radians(120)), 6)
+        self.assertEqual(got, sorted([(-50.0, 0.0), (25.0, h), (25.0, -h)]))
+
+
 class TestArrayFollowsItsInputs(unittest.TestCase):
     """An array's derived state follows every input after a recompute,
     including the objects it reads (its base, its axis reference), however

@@ -346,9 +346,13 @@ def circ_placements(base_placement, r_distance, tan_distance, axis, center,
         for ycount in range(0, n):
             npl = base_placement.copy()
             npl.translate(trans)
-            npl.rotate(npl.Rotation.inverted().multVec(center - trans),
-                       axis,
-                       ycount * angle)
-            placements.append(npl)
+            # The centre and the axis are stated in GLOBAL coordinates, as in
+            # a polar array, so the turn is composed on the left of the
+            # pushed-out base. (Composing on the right reads both in the
+            # base's own frame, which agrees only on an identity placement.)
+            turn = App.Placement(App.Vector(0, 0, 0),
+                                 App.Rotation(axis, ycount * angle),
+                                 center)
+            placements.append(turn * npl)
 
     return placements
