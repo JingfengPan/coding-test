@@ -416,5 +416,36 @@ class TestArrayFollowsItsInputs(unittest.TestCase):
         self.assertEqual(positions(self.arr), before)
 
 
+class TestReopeningAnArray(unittest.TestCase):
+    """Reopening drops the changes recorded before the save, on every path
+    through the array's restore, as `DraftObject.onDocumentRestored` asks
+    of every subclass."""
+
+    def setUp(self):
+        self.doc = App.newDocument("test")
+        App.ActiveDocument = self.doc
+        self.rect = make_rectangle(10, 5, doc=self.doc)
+        self.arr = make_ortho_array(self.rect, v_x=App.Vector(20, 0, 0),
+                                    n_x=2, n_y=1, n_z=1, doc=self.doc)
+        # a change recorded and saved before any recompute ran
+        self.arr.Placement = App.Placement(App.Vector(100, 0, 0), App.Rotation())
+        self.assertEqual(self.arr.Proxy.props_changed, ["Placement"])
+
+    def reopen_and_follow_the_base(self):
+        self.doc.restoreFromBuffer(self.doc.saveToBuffer())
+        self.assertFalse(hasattr(self.arr.Proxy, "props_changed"))
+        self.rect.Placement = App.Placement(App.Vector(0, 0, 7), App.Rotation())
+        self.doc.recompute()
+        self.assertEqual(positions(self.arr), [(0, 0, 7), (20, 0, 7)])
+
+    def test_a_file_that_carries_count_and_placementlist(self):
+        self.reopen_and_follow_the_base()
+
+    def test_a_file_from_before_placementlist(self):
+        self.arr.removeProperty("PlacementList")
+        self.reopen_and_follow_the_base()
+        self.assertTrue(hasattr(self.arr, "PlacementList"))
+
+
 if __name__ == "__main__":
     unittest.main()

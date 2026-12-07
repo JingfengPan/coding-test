@@ -44,8 +44,12 @@ class Array(DraftLink):
         """Bring a file written by an older build up to date.
 
         `Count` arrived in v0.21 and `PlacementList` (for a non-link array) in
-        v1.1. A file that already carries both needs nothing.
+        v1.1. A file that already carries both needs nothing more.
+
+        It chains up first, on every path, as `DraftObject` asks: the
+        changes recorded before the file was saved mean nothing now.
         """
+        super().onDocumentRestored(obj)
         if hasattr(obj, "Count") and hasattr(obj, "PlacementList"):
             return
 
