@@ -201,8 +201,17 @@ class Array(DraftLink):
 
     # -- recompute ---------------------------------------------------------
     def execute(self, obj):
-        """Derive the placements and publish the shape."""
-        if self.props_changed_placement_only() or not obj.Base:
+        """Derive the placements and publish the shape.
+
+        There is no shortcut for "only the array's own Placement changed":
+        the array also reads other objects (its Base, its AxisReference),
+        and a change to those is never recorded in this object's changed
+        properties. A recompute that moved the array AND its base in one go
+        would look placement-only and keep placements derived from the old
+        base. Rebuilding is always right; skipping is right only when
+        nothing upstream changed, which this object cannot see.
+        """
+        if not obj.Base:
             self.props_changed_clear()
             return
 

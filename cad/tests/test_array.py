@@ -147,5 +147,67 @@ class TestCircularArray(unittest.TestCase):
         self.assertEqual(a.Count, 1)
 
 
+class TestArrayFollowsItsInputs(unittest.TestCase):
+    """An array's derived state follows every input after a recompute,
+    including the objects it reads (its base, its axis reference), however
+    many things changed in the same recompute -- its own placement too."""
+
+    def setUp(self):
+        self.doc = App.newDocument("test")
+        App.ActiveDocument = self.doc
+        self.rect = make_rectangle(10, 5, doc=self.doc)
+        self.arr = make_ortho_array(self.rect, v_x=App.Vector(20, 0, 0),
+                                    n_x=2, n_y=1, n_z=1, doc=self.doc)
+
+    def lift(self, obj, z):
+        obj.Placement = App.Placement(App.Vector(0, 0, z), App.Rotation())
+
+    def test_base_and_array_moved_in_one_recompute(self):
+        self.lift(self.rect, 9)
+        self.lift(self.arr, 100)
+        self.doc.recompute()
+        self.assertEqual(positions(self.arr), [(0, 0, 9), (20, 0, 9)])
+        # the shape is the derived placements with the array's own on top
+        self.assertEqual({round(p.z, 6) for p in self.arr.Shape.Points}, {109})
+
+    def test_base_reshaped_and_array_moved_in_one_recompute(self):
+        self.rect.Points = [App.Vector(0, 0, 0), App.Vector(30, 0, 0),
+                            App.Vector(30, 5, 0), App.Vector(0, 5, 0)]
+        self.lift(self.arr, 100)
+        self.doc.recompute()
+        xs = {round(p.x, 6) for p in self.arr.Shape.Points}
+        self.assertEqual(xs, {0, 30, 20, 50})
+
+    def test_the_array_moved_alone_keeps_its_derived_placements(self):
+        before = positions(self.arr)
+        self.lift(self.arr, 100)
+        self.doc.recompute()
+        self.assertEqual(positions(self.arr), before)
+        self.assertEqual({round(p.z, 6) for p in self.arr.Shape.Points}, {100})
+
+    def test_axis_reference_and_array_moved_in_one_recompute(self):
+        ref = make_rectangle(1, 1, doc=self.doc)
+        polar = make_polar_array(self.rect, number=2, angle=360, doc=self.doc)
+        polar.AxisReference = ref
+        self.doc.recompute()
+        ref.Placement = App.Placement(App.Vector(50, 0, 0), App.Rotation())
+        self.lift(polar, 100)
+        self.doc.recompute()
+        # two elements over 360 degrees: the copy is the base turned 180
+        # degrees about the reference's origin, x 50, so it sits at x 100
+        self.assertEqual(positions(polar), [(0, 0, 0), (100, 0, 0)])
+
+    def test_previewing_base_and_array_together(self):
+        from draftfunctions.preview import begin_preview
+        before = positions(self.arr)
+        s = begin_preview([self.rect, self.arr])
+        s.move(App.Vector(0, 0, 9))
+        self.assertEqual(positions(self.arr), [(0, 0, 9), (20, 0, 9)])
+        s.commit()
+        self.assertEqual(positions(self.arr), [(0, 0, 9), (20, 0, 9)])
+        self.doc.undo()
+        self.assertEqual(positions(self.arr), before)
+
+
 if __name__ == "__main__":
     unittest.main()
