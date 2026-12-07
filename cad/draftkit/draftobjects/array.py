@@ -212,6 +212,8 @@ class Array(DraftLink):
         nothing upstream changed, which this object cannot see.
         """
         if not obj.Base:
+            # nothing to stamp: no elements, published like any other answer
+            self.buildShape(obj, obj.Placement, [])
             self.props_changed_clear()
             return
 

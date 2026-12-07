@@ -192,6 +192,20 @@ class TestZeroElementsIsAnAnswer(unittest.TestCase):
         self.doc.recompute()
         self.assertEmpty(self.arr)
 
+    def test_an_array_without_a_base_is_empty(self):
+        # nothing to stamp is no elements, not the last base's copies
+        self.arr.Base = None
+        self.doc.recompute()
+        self.assertEmpty(self.arr)
+
+    def test_an_array_given_its_base_back_fills_again(self):
+        self.arr.Base = None
+        self.doc.recompute()
+        self.arr.Base = self.rect
+        self.doc.recompute()
+        self.assertEqual(self.arr.Count, 6)
+        self.assertEqual(len(self.arr.Shape.Children), 6)
+
     def test_emptying_an_array_is_undone_with_its_session(self):
         from draftfunctions.preview import begin_preview
         self.arr.NumberX = 0
