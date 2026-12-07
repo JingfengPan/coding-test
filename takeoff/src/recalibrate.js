@@ -4,53 +4,53 @@
 // Geometry does NOT move. `verts_norm` is normalized to the sheet frame and
 // is the source of truth; changing the scale changes only what those
 // vertices are worth. Counts are untouched -- a count is not a dimension.
+// Stated values (a wall's own height, a run's own legs) are not measured off
+// the drawing and do not change either.
 
 import { priceShape } from "./pricing.js";
 
 /**
  * Reprice one sheet's shapes for a new scale, as a unit.
  *
+ * Every dimensional shape is priced again from its geometry. There is
+ * deliberately no shortcut that rescales the cached numbers by the ratio of
+ * the two scales: the cache is not linear in the scale (a plan area goes with
+ * its square, a run's vertical legs not at all), and it is rounded, so
+ * rescaling it compounds error with every recalibration. Pricing walks each
+ * ring once, which is cheap next to anything that draws it.
+ *
  * @param shapes        every shape on the sheet
  * @param dims          the sheet's logical image size
  * @param feetPerPx     the NEW scale
  * @param conditions    all conditions (for the defaults a shape inherits)
- * @param prevFeetPerPx the scale being replaced, when it is known
+ * @param _prevFeetPerPx the scale being replaced. Accepted for callers that
+ *                       pass it; not needed, because nothing is derived
+ *                       from the old numbers.
  */
-export function repriceSheet(shapes, dims, feetPerPx, conditions, prevFeetPerPx = null) {
+export function repriceSheet(shapes, dims, feetPerPx, conditions, _prevFeetPerPx = null) {
   const byId = new Map(shapes.map((s) => [s.id, s]));
   const conds = new Map((conditions || []).map((c) => [c.id, c]));
-
-  // Fast path. A calibration change does not touch a single vertex, so when
-  // we know the scale we are coming FROM we can rescale the cached numbers
-  // instead of walking every ring again. On a dense sheet this is the
-  // difference between an instant recalibrate and a visible stall.
-  const prev = Number(prevFeetPerPx);
-  const ratio = Number.isFinite(prev) && prev > 0 ? Number(feetPerPx) / prev : null;
+  const price = (s) => priceShape(s, dims, feetPerPx, conds.get(s.condition_id));
 
   return shapes.map((shape) => {
     if (shape.measure_role === "count") return shape;
 
-    let computed;
-    if (ratio != null && shape.computed) {
-      const c = shape.computed;
-      computed = {
-        ...c,
-        ...(c.area_sf != null ? { area_sf: +(c.area_sf * ratio).toFixed(2) } : {}),
-        ...(c.perimeter_lf != null ? { perimeter_lf: +(c.perimeter_lf * ratio).toFixed(2) } : {}),
-      };
-    } else {
-      computed = priceShape(shape, dims, feetPerPx, conds.get(shape.condition_id));
-    }
-
-    const next = { ...shape, computed };
+    const next = { ...shape, computed: price(shape) };
 
     // A deduct that was reconciled into a parent carries the parent's frozen
     // pre-cut snapshot, so deleting the deduct can put the parent back. That
-    // snapshot holds quantities too.
+    // snapshot holds quantities too, and they are priced at the scale of the
+    // moment: re-price them from the snapshot's own geometry, as the parent
+    // (same role, same condition, same stated values) would be.
     const prevSnap = shape.origin?.parent_prev;
     const parent = prevSnap && byId.get(shape.cuts_shape_id);
     if (prevSnap && parent) {
-      next.origin = { ...shape.origin, parent_prev: { ...prevSnap } };
+      const uncut = {
+        ...parent,
+        verts_norm: prevSnap.verts_norm,
+        verts_norm_voids: prevSnap.verts_norm_voids,
+      };
+      next.origin = { ...shape.origin, parent_prev: { ...prevSnap, computed: price(uncut) } };
     }
     return next;
   });
