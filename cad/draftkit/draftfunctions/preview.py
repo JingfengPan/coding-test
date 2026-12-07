@@ -41,6 +41,15 @@ class PreviewSession:
         self.document = self.objects[0].Document
         self.transform = App.Placement()
         self._originals = {obj.Name: App.Placement(obj.Placement) for obj in self.objects}
+        # The session's one transaction opens before anything is shown, so
+        # its snapshot is the document as it was: committing makes the whole
+        # session one undo step back to that state, and cancelling aborts it,
+        # which restores every property of every object, derived state and
+        # downstream objects included, without touching the undo stack.
+        # The document holds one open transaction at a time, so a second
+        # session, or a command that opens its own transaction, must not run
+        # on the same document while this one is open.
+        self.document.openTransaction(self.label)
         self._active = True
 
     # -- state -------------------------------------------------------------
@@ -83,14 +92,12 @@ class PreviewSession:
 
     # -- ending the session ------------------------------------------------
     def commit(self):
-        """Write the previewed transformation into the document."""
+        """Keep what the preview is showing, as one undoable step.
+
+        The document already shows the transformation, recomputed, so
+        nothing is written again: what is kept is exactly what was shown.
+        """
         self._check_active()
-        self.document.openTransaction(self.label)
-        for obj in self.objects:
-            # the preview is already showing the transformation; writing it
-            # through the same composition makes it permanent
-            obj.Placement = self.transform * obj.Placement
-        self.document.recompute()
         self.document.commitTransaction()
         self._active = False
         gui_utils.select(self.objects)
@@ -100,8 +107,7 @@ class PreviewSession:
         """Put every object back the way it was when the session opened."""
         if not self._active:
             return self.objects
-        for obj in self.objects:
-            obj.Placement = self.original_placement(obj)
+        self.document.abortTransaction()
         self._active = False
         return self.objects
 

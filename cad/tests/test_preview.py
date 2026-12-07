@@ -161,5 +161,135 @@ class TestOneTransformation(unittest.TestCase):
         self.assertEqual([round(p.Base.z, 9) for p in arr.PlacementList], [9, 9])
 
 
+def _exact(pl):
+    """A placement as plain numbers, for comparisons that allow no tolerance."""
+    return (pl.Base.x, pl.Base.y, pl.Base.z) + tuple(pl.Rotation.Q)
+
+
+class TestCommitAndCancel(unittest.TestCase):
+    """Commit keeps exactly what was shown, as one undoable step whose undo
+    is the document before the session opened. Cancel gives back that
+    document, downstream objects included, and leaves no trace: nothing on
+    the undo stack and nothing for a later recompute to find."""
+
+    def setUp(self):
+        from draftmake.make_array import make_ortho_array
+        self.doc = App.newDocument("test")
+        App.ActiveDocument = self.doc
+        self.a = make_rectangle(10, 5, doc=self.doc)
+        self.a.Placement = App.Placement(App.Vector(5, 0, 0), App.Rotation(App.Vector(0, 0, 1), 30))
+        self.arr = make_ortho_array(self.a, n_x=2, n_y=1, n_z=1, doc=self.doc)
+        self.doc.recompute()
+        self.before = self.state()
+        self.undo_before = list(self.doc.UndoNames)
+
+    def state(self):
+        """Everything a session may change: placements and derived state."""
+        return {
+            "a": _exact(self.a.Placement),
+            "arr": _exact(self.arr.Placement),
+            "count": self.arr.Count,
+            "list": [_exact(p) for p in self.arr.PlacementList],
+            "points": [(p.x, p.y, p.z) for p in self.arr.Shape.Points],
+        }
+
+    # -- commit ------------------------------------------------------------
+    def test_commit_keeps_exactly_what_was_shown(self):
+        s = begin_preview([self.a])
+        s.move(App.Vector(3, 0, 0))
+        s.rotate(37, App.Vector(1, 2, 0))
+        shown = self.state()
+        s.commit()
+        self.assertEqual(self.state(), shown)
+        self.doc.recompute()
+        self.assertEqual(self.state(), shown)
+
+    def test_a_committed_move_of_ten_moves_ten(self):
+        s = begin_preview([self.a])
+        s.move(App.Vector(10, 0, 0))
+        s.commit()
+        self.assertTrue(self.a.Placement.Base.isEqual(App.Vector(15, 0, 0), 1e-9))
+
+    def test_a_commit_is_one_undo_step_however_long_the_drag(self):
+        s = begin_preview([self.a], label="Drag")
+        for x in (1, 2, 3, 4):
+            s.move(App.Vector(x, 0, 0))
+        s.commit()
+        self.assertEqual(self.doc.UndoNames, self.undo_before + ["Drag"])
+
+    def test_undoing_a_commit_returns_the_document_before_the_session(self):
+        s = begin_preview([self.a])
+        s.move(App.Vector(0, 0, 9))
+        s.move(App.Vector(0, 0, 4))
+        s.commit()
+        committed = self.state()
+        self.assertTrue(self.doc.undo())
+        self.assertEqual(self.state(), self.before)
+        self.assertTrue(self.doc.redo())
+        self.assertEqual(self.state(), committed)
+
+    def test_undoing_a_committed_move_of_the_array_itself(self):
+        s = begin_preview([self.arr])
+        s.move(App.Vector(0, 100, 0))
+        s.commit()
+        self.assertTrue(self.arr.Placement.Base.isEqual(App.Vector(0, 100, 0), 1e-9))
+        self.doc.undo()
+        self.assertEqual(self.state(), self.before)
+
+    def test_committing_a_zero_transformation_changes_nothing_and_undoes_cleanly(self):
+        s = begin_preview([self.a, self.arr])
+        s.move(App.Vector(0, 0, 0))
+        s.commit()
+        self.assertEqual(self.state(), self.before)
+        self.assertEqual(len(self.doc.UndoNames), len(self.undo_before) + 1)
+        self.doc.undo()
+        self.assertEqual(self.state(), self.before)
+
+    # -- cancel ------------------------------------------------------------
+    def test_cancel_restores_the_array_downstream_of_a_moved_base(self):
+        s = begin_preview([self.a])
+        s.move(App.Vector(0, 0, 9))
+        s.cancel()
+        self.assertEqual(self.state(), self.before)
+
+    def test_cancel_leaves_nothing_on_the_undo_stack(self):
+        s = begin_preview([self.a])
+        s.move(App.Vector(0, 0, 9))
+        s.cancel()
+        self.assertEqual(self.doc.UndoNames, self.undo_before)
+
+    def test_cancel_does_not_throw_away_the_redo_stack(self):
+        s = begin_preview([self.a])
+        s.move(App.Vector(1, 0, 0))
+        s.commit()
+        self.doc.undo()
+        s = begin_preview([self.a])
+        s.move(App.Vector(0, 0, 9))
+        s.cancel()
+        self.assertTrue(self.doc.redo())
+        self.assertTrue(self.a.Placement.Base.isEqual(App.Vector(6, 0, 0), 1e-9))
+
+    def test_after_cancel_a_recompute_has_nothing_to_do(self):
+        s = begin_preview([self.a, self.arr])
+        s.move(App.Vector(0, 0, 9))
+        s.cancel()
+        self.assertEqual(self.doc.recompute(), 0)
+        self.assertEqual(self.state(), self.before)
+
+    def test_after_cancelling_an_array_move_the_array_still_follows_its_base(self):
+        s = begin_preview([self.arr])
+        s.move(App.Vector(0, 100, 0))
+        s.cancel()
+        self.a.Placement = App.Placement(App.Vector(0, 0, 7), App.Rotation())
+        self.doc.recompute()
+        self.assertEqual([round(p.Base.z, 9) for p in self.arr.PlacementList], [7, 7])
+
+    def test_cancelling_a_session_that_showed_nothing(self):
+        s = begin_preview([self.a])
+        s.cancel()
+        self.assertEqual(self.state(), self.before)
+        self.assertEqual(self.doc.UndoNames, self.undo_before)
+
+
 if __name__ == "__main__":
     unittest.main()
