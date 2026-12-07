@@ -16,7 +16,12 @@ export function csvEsc(v) {
 
 const row = (cells) => cells.map(csvEsc).join(",");
 
-/** The condition roll-up, one row per condition. */
+/**
+ * The condition roll-up, one row per condition. "Deduct over floor" (appended,
+ * per the header contract) is deduct area that had no floor to cut on its
+ * sheet: the floor stopped at 0 and the rest was not ordered. Anything but 0
+ * there means a deduct to look at.
+ */
 export function conditionRowsToCsv(rows, { projectName = "", units = "imperial" } = {}) {
   const A = areaUnit(units);
   const L = lenUnit(units);
@@ -25,7 +30,7 @@ export function conditionRowsToCsv(rows, { projectName = "", units = "imperial" 
   out.push(row([
     "Finish", "Measurements", "Multiplier", "Waste %",
     `Floor ${A}`, `Wall ${A}`, `Border ${A}`, `Total ${A}`,
-    `Linear ${L}`, "Count EA", `Order ${A}`,
+    `Linear ${L}`, "Count EA", `Order ${A}`, `Deduct over floor ${A}`,
   ]));
   for (const r of rows) {
     out.push(row([
@@ -37,6 +42,7 @@ export function conditionRowsToCsv(rows, { projectName = "", units = "imperial" 
       round2(lenVal(r.lf, units)),
       r.ea,
       round2(areaVal(r.total_sf_net, units)),
+      round2(areaVal(r.deduct_excess_sf || 0, units)),
     ]));
   }
   return out.join("\n");
@@ -82,7 +88,10 @@ export function wallScheduleToCsv(shapes, conditions, { units = "imperial" } = {
 export function sheetRowsToCsv(rows, { units = "imperial" } = {}) {
   const A = areaUnit(units);
   const L = lenUnit(units);
-  const out = [row(["Sheet", "Finish", `Floor ${A}`, `Wall ${A}`, `Linear ${L}`, "Count EA"])];
+  const out = [row([
+    "Sheet", "Finish", `Floor ${A}`, `Wall ${A}`, `Linear ${L}`, "Count EA",
+    `Deduct over floor ${A}`,
+  ])];
   for (const r of rows) {
     out.push(row([
       r.sheet_id, r.finish_tag,
@@ -90,6 +99,7 @@ export function sheetRowsToCsv(rows, { units = "imperial" } = {}) {
       round2(areaVal(r.wall_sf, units)),
       round2(lenVal(r.lf, units)),
       r.ea,
+      round2(areaVal(r.deduct_excess_sf || 0, units)),
     ]));
   }
   return out.join("\n");

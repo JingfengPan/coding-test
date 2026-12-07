@@ -1,7 +1,8 @@
 // Role-aware roll-up: shapes in, order quantities out.
 //
 //   floor_area    -> adds to floor SF
-//   deduct        -> subtracts from floor SF
+//   deduct        -> subtracts from floor SF on its own sheet, never below 0
+//                    (what it cannot subtract is reported, not ordered)
 //   surface_area  -> adds to wall SF
 //   linear        -> adds to LF, and (when the condition has a thickness)
 //                    border SF
@@ -58,10 +59,30 @@ export function rollUpConditions(conditions, shapes) {
     const w = 1 + waste / 100;
     const cs = (shapes || []).filter((s) => s.condition_id === c.id);
 
+    // A deduct cuts floor on its own sheet only, and never below 0: a sheet
+    // whose deducts outrun its floor contributes 0 floor, and the deduct
+    // area that cut nothing is carried as `deduct_excess_sf` so the
+    // mistake behind it (usually a deduct on the wrong condition or sheet)
+    // stays visible instead of turning into a negative order.
     const acc = { floor: 0, wall: 0, border: 0, lf: 0, ea: 0 };
-    for (const s of cs) accumulateRole(acc, s);
+    let excess = 0;
+    const bySheet = new Map();
+    for (const s of cs) {
+      if (!bySheet.has(s.sheet_id)) bySheet.set(s.sheet_id, []);
+      bySheet.get(s.sheet_id).push(s);
+    }
+    for (const group of bySheet.values()) {
+      const sheetAcc = { floor: 0, wall: 0, border: 0, lf: 0, ea: 0 };
+      for (const s of group) accumulateRole(sheetAcc, s);
+      if (sheetAcc.floor < 0) {
+        excess -= sheetAcc.floor;
+        sheetAcc.floor = 0;
+      }
+      for (const k of Object.keys(acc)) acc[k] += sheetAcc[k];
+    }
 
     let { floor, wall, border, lf, ea } = acc;
+    excess *= mult;
     floor *= mult;
     wall *= mult;
     border *= mult;
@@ -114,6 +135,8 @@ export function rollUpConditions(conditions, shapes) {
       total_sf_net: round2(total * w),
       sy_net: round2((total * w) / 9),
       materials,
+      // only when some deduct cut nothing, so an ordinary row is unchanged
+      ...(round2(excess) > 0 ? { deduct_excess_sf: round2(excess) } : {}),
     };
   });
 }
