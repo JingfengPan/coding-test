@@ -291,5 +291,65 @@ class TestCommitAndCancel(unittest.TestCase):
         self.assertEqual(self.doc.UndoNames, self.undo_before)
 
 
+class TestOneSessionPerDocument(unittest.TestCase):
+    """A document holds one open transaction, so it can hold one open
+    session. A second one is refused, and the refusal changes nothing."""
+
+    def setUp(self):
+        self.doc = App.newDocument("test")
+        App.ActiveDocument = self.doc
+        self.a = make_rectangle(10, 5, doc=self.doc)
+        self.b = make_rectangle(4, 4, doc=self.doc)
+        self.doc.recompute()
+
+    def test_a_second_session_on_the_same_document_is_refused(self):
+        first = begin_preview([self.a])
+        with self.assertRaises(RuntimeError):
+            begin_preview([self.b])
+        first.cancel()
+
+    def test_the_refusal_leaves_the_open_session_able_to_cancel(self):
+        first = begin_preview([self.a])
+        first.move(App.Vector(10, 0, 0))
+        with self.assertRaises(RuntimeError):
+            begin_preview([self.a])
+        self.assertTrue(self.a.Placement.Base.isEqual(App.Vector(10, 0, 0), 1e-9))
+        first.cancel()
+        self.assertTrue(self.a.Placement.Base.isEqual(App.Vector(0, 0, 0), 1e-9))
+        self.assertEqual(self.doc.UndoNames, [])
+
+    def test_the_refusal_leaves_the_open_session_able_to_commit(self):
+        first = begin_preview([self.a])
+        first.move(App.Vector(10, 0, 0))
+        with self.assertRaises(RuntimeError):
+            begin_preview(self.b)
+        first.commit()
+        self.assertEqual(len(self.doc.UndoNames), 1)
+        self.doc.undo()
+        self.assertTrue(self.a.Placement.Base.isEqual(App.Vector(0, 0, 0), 1e-9))
+
+    def test_a_new_session_may_open_once_the_last_one_ended(self):
+        begin_preview([self.a]).cancel()
+        s = begin_preview([self.a])
+        s.move(App.Vector(1, 0, 0))
+        s.commit()
+        s = begin_preview([self.a])
+        s.cancel()
+        self.assertTrue(self.a.Placement.Base.isEqual(App.Vector(1, 0, 0), 1e-9))
+
+    def test_sessions_on_different_documents_are_independent(self):
+        other = App.newDocument("other")
+        c = make_rectangle(3, 3, doc=other)
+        other.recompute()
+        s1 = begin_preview([self.a])
+        s2 = begin_preview([c])
+        s1.move(App.Vector(10, 0, 0))
+        s2.move(App.Vector(0, 7, 0))
+        s1.cancel()
+        s2.commit()
+        self.assertTrue(self.a.Placement.Base.isEqual(App.Vector(0, 0, 0), 1e-9))
+        self.assertTrue(c.Placement.Base.isEqual(App.Vector(0, 7, 0), 1e-9))
+
+
 if __name__ == "__main__":
     unittest.main()

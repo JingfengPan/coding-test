@@ -19,10 +19,18 @@ transformation over a plain list of objects. See TASK_SPECIFICATION.md for
 the behaviour that is still owed.
 """
 
+import weakref
+
 import FreeCAD as App
 
 from draftutils import gui_utils
 from draftutils import utils
+
+
+# The open session of each document. A document holds one open transaction,
+# and opening a second replaces the first, so two sessions on one document
+# would break each other: the first could no longer cancel or undo.
+_open_sessions = weakref.WeakKeyDictionary()
 
 
 class PreviewSession:
@@ -47,9 +55,15 @@ class PreviewSession:
         # which restores every property of every object, derived state and
         # downstream objects included, without touching the undo stack.
         # The document holds one open transaction at a time, so a second
-        # session, or a command that opens its own transaction, must not run
-        # on the same document while this one is open.
+        # session is refused here. A command that opens its own transaction
+        # while this session is open would still replace its snapshot.
+        if self.document in _open_sessions:
+            raise RuntimeError(
+                "A preview session is already open on this document; "
+                "commit or cancel it first."
+            )
         self.document.openTransaction(self.label)
+        _open_sessions[self.document] = self
         self._active = True
 
     # -- state -------------------------------------------------------------
@@ -99,7 +113,7 @@ class PreviewSession:
         """
         self._check_active()
         self.document.commitTransaction()
-        self._active = False
+        self._end()
         gui_utils.select(self.objects)
         return self.objects
 
@@ -108,8 +122,13 @@ class PreviewSession:
         if not self._active:
             return self.objects
         self.document.abortTransaction()
-        self._active = False
+        self._end()
         return self.objects
+
+    def _end(self):
+        self._active = False
+        if _open_sessions.get(self.document) is self:
+            del _open_sessions[self.document]
 
     def _check_active(self):
         if not self._active:
