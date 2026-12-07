@@ -480,6 +480,30 @@ class TestOneSessionPerDocument(unittest.TestCase):
         s.cancel()
         self.assertTrue(self.a.Placement.Base.isEqual(App.Vector(1, 0, 0), 1e-9))
 
+    def test_a_selection_spanning_two_documents_is_refused(self):
+        # one session is one transaction in one document: across two, cancel
+        # and undo could only ever cover the first
+        other = App.newDocument("other")
+        c = make_rectangle(3, 3, doc=other)
+        other.recompute()
+        for objs in ([self.a, c], [c, self.a]):
+            with self.assertRaises(ValueError):
+                begin_preview(objs)
+        self.assertEqual(self.doc.UndoNames, [])
+        self.assertEqual(other.UndoNames, [])
+
+    def test_the_refusal_leaves_both_documents_free(self):
+        other = App.newDocument("other")
+        c = make_rectangle(3, 3, doc=other)
+        other.recompute()
+        with self.assertRaises(ValueError):
+            begin_preview([self.a, c])
+        for obj in (self.a, c):
+            s = begin_preview(obj)
+            s.move(App.Vector(5, 0, 0))
+            s.cancel()
+            self.assertTrue(obj.Placement.Base.isEqual(App.Vector(), 1e-9))
+
     def test_sessions_on_different_documents_are_independent(self):
         other = App.newDocument("other")
         c = make_rectangle(3, 3, doc=other)

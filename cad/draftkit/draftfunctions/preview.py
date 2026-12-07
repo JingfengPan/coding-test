@@ -51,6 +51,10 @@ class PreviewSession:
 
         self.label = label
         self.document = self.objects[0].Document
+        # The session is one transaction in one document: across two, cancel
+        # and undo could only ever cover the first.
+        if any(obj.Document is not self.document for obj in self.objects):
+            raise ValueError("A preview covers objects of one document only.")
         self.transform = App.Placement()
         # What is transformed is what Move and Rotate transform: a group
         # stands for its contents, which are in the set already, and its own
