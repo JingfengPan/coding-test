@@ -319,10 +319,12 @@ def circ_placements(base_placement, r_distance, tan_distance, axis, center,
                     circle_number, symmetry):
     """The placements of a circular array.
 
-    Ring `n` sits `n * r_distance` from the centre and carries as many copies
-    as fit at `tan_distance` apart, rounded down to a whole multiple of
-    `symmetry`. `circle_number` counts the rings, the base being the first:
-    0 (or less) is no elements, and 1 is the base alone.
+    Ring `n` is the base pushed out by `n * r_distance`, then turned about
+    the global `axis` through the global `center`; so it sits
+    `n * r_distance` from the centre when the base sits on the centre. It
+    carries as many copies as fit at `tan_distance` apart, rounded down to a
+    whole multiple of `symmetry`. `circle_number` counts the rings, the base
+    being the first: 0 (or less) is no elements, and 1 is the base alone.
     """
     if circle_number <= 0:
         return []

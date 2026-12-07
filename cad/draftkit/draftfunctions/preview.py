@@ -41,7 +41,8 @@ class PreviewSession:
 
     def __init__(self, objects, label="Preview"):
         # One object is a set of one, as in Move: a group, alone or in a
-        # list, stands for itself and everything inside it.
+        # list, brings in everything inside it (the group itself is held,
+        # for selection, but not moved; see `_moving` below).
         if not isinstance(objects, list):
             objects = [objects]
         self.objects = utils.filter_objects(utils.get_group_contents(objects))
