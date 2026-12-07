@@ -147,6 +147,62 @@ class TestCircularArray(unittest.TestCase):
         self.assertEqual(a.Count, 1)
 
 
+class TestZeroElementsIsAnAnswer(unittest.TestCase):
+    """An array that derives no elements says so: Count 0, an empty
+    PlacementList and a shape with nothing in it -- never what an earlier
+    recompute left behind."""
+
+    def setUp(self):
+        self.doc = App.newDocument("test")
+        App.ActiveDocument = self.doc
+        self.rect = make_rectangle(10, 5, doc=self.doc)
+        self.arr = make_ortho_array(self.rect, n_x=3, n_y=2, n_z=1, doc=self.doc)
+
+    def assertEmpty(self, arr):
+        self.assertEqual(arr.Count, 0)
+        self.assertEqual(list(arr.PlacementList), [])
+        self.assertEqual(len(arr.Shape.Children), 0)
+        self.assertEqual(arr.Shape.Points, [])
+
+    def test_setting_any_number_to_zero_empties_the_array(self):
+        for prop in ("NumberX", "NumberY", "NumberZ"):
+            with self.subTest(prop=prop):
+                self.setUp()
+                setattr(self.arr, prop, 0)
+                self.doc.recompute()
+                self.assertEmpty(self.arr)
+
+    def test_an_array_made_with_zero_elements_is_empty(self):
+        arr = make_ortho_array(self.rect, n_x=0, n_y=1, n_z=1, doc=self.doc)
+        self.assertEmpty(arr)
+
+    def test_an_empty_array_fills_again_when_the_number_comes_back(self):
+        self.arr.NumberX = 0
+        self.doc.recompute()
+        self.arr.NumberX = 2
+        self.doc.recompute()
+        self.assertEqual(self.arr.Count, 4)
+        self.assertEqual(len(self.arr.PlacementList), 4)
+        self.assertEqual(len(self.arr.Shape.Children), 4)
+
+    def test_an_empty_array_stays_empty_when_its_base_moves(self):
+        self.arr.NumberZ = 0
+        self.doc.recompute()
+        self.rect.Placement = App.Placement(App.Vector(0, 0, 9), App.Rotation())
+        self.doc.recompute()
+        self.assertEmpty(self.arr)
+
+    def test_emptying_an_array_is_undone_with_its_session(self):
+        from draftfunctions.preview import begin_preview
+        self.arr.NumberX = 0
+        self.doc.recompute()
+        s = begin_preview([self.rect])
+        s.move(App.Vector(0, 0, 9))
+        self.assertEmpty(self.arr)
+        s.cancel()
+        self.assertEmpty(self.arr)
+
+
 class TestArrayFollowsItsInputs(unittest.TestCase):
     """An array's derived state follows every input after a recompute,
     including the objects it reads (its base, its axis reference), however
