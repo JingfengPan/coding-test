@@ -203,6 +203,74 @@ class TestZeroElementsIsAnAnswer(unittest.TestCase):
         self.assertEmpty(self.arr)
 
 
+class TestPolarAndCircularCounts(unittest.TestCase):
+    """The number of a polar array counts its elements, the base included,
+    and the number of a circular array counts its rings, the base being the
+    first. So 0 (or less) is no elements, and 1 is the base alone -- for
+    any sweep angle."""
+
+    def setUp(self):
+        self.doc = App.newDocument("test")
+        App.ActiveDocument = self.doc
+        self.rect = make_rectangle(10, 5, doc=self.doc)
+        self.rect.Placement = App.Placement(App.Vector(100, 0, 0), App.Rotation())
+        self.doc.recompute()
+
+    def assertJustTheBase(self, arr):
+        self.assertEqual(arr.Count, 1)
+        self.assertEqual(len(arr.PlacementList), 1)
+        self.assertTrue(arr.PlacementList[0].isSame(self.rect.Placement, 1e-9))
+
+    def assertEmpty(self, arr):
+        self.assertEqual(arr.Count, 0)
+        self.assertEqual(list(arr.PlacementList), [])
+        self.assertEqual(len(arr.Shape.Children), 0)
+
+    def test_a_polar_array_of_one_is_the_base_for_any_angle(self):
+        for angle in (360, 180, 90):
+            with self.subTest(angle=angle):
+                self.assertJustTheBase(
+                    make_polar_array(self.rect, number=1, angle=angle, doc=self.doc))
+
+    def test_a_polar_array_of_zero_or_less_is_empty_for_any_angle(self):
+        for number in (0, -2):
+            for angle in (360, 180):
+                with self.subTest(number=number, angle=angle):
+                    self.assertEmpty(
+                        make_polar_array(self.rect, number=number, angle=angle, doc=self.doc))
+
+    def test_a_polar_array_set_to_zero_empties(self):
+        a = make_polar_array(self.rect, number=5, angle=360, doc=self.doc)
+        a.NumberPolar = 0
+        self.doc.recompute()
+        self.assertEmpty(a)
+
+    def test_a_polar_array_of_two_still_spans_the_angle(self):
+        a = make_polar_array(self.rect, number=2, angle=90, doc=self.doc)
+        self.assertTrue(a.PlacementList[1].Base.isEqual(App.Vector(0, 100, 0), 1e-6))
+
+    def test_polar_placements_of_zero_and_one(self):
+        base = App.Placement(App.Vector(10, 0, 0), App.Rotation())
+        args = (App.Vector(0, 0, 0), 180)
+        self.assertEqual(polar_placements(base, *args, 0, App.Vector(0, 0, 1), None), [])
+        one = polar_placements(base, *args, 1, App.Vector(0, 0, 1), None)
+        self.assertEqual(len(one), 1)
+        self.assertTrue(one[0].isSame(base, 1e-9))
+
+    def test_a_circular_array_of_one_ring_is_the_base(self):
+        self.assertJustTheBase(
+            make_circular_array(self.rect, r_distance=50, tan_distance=25,
+                                number=1, center=App.Vector(100, 0, 0), doc=self.doc))
+
+    def test_a_circular_array_of_zero_rings_or_less_is_empty(self):
+        for number in (0, -1):
+            with self.subTest(number=number):
+                self.assertEmpty(
+                    make_circular_array(self.rect, r_distance=50, tan_distance=25,
+                                        number=number, center=App.Vector(100, 0, 0),
+                                        doc=self.doc))
+
+
 class TestArrayFollowsItsInputs(unittest.TestCase):
     """An array's derived state follows every input after a recompute,
     including the objects it reads (its base, its axis reference), however

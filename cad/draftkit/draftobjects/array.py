@@ -280,11 +280,14 @@ def polar_placements(base_placement, center, angle, number, axis, axisvector):
     """The placements of a polar array.
 
     The elements cover `angle` degrees about `axis` through `center`, starting
-    at the base object.
+    at the base object. `number` counts the elements, the base included: 0
+    (or less) is none, and 1 is the base alone, whatever the angle.
     """
+    if number <= 0:
+        return []
     placements = [base_placement.copy()]
 
-    if number == 0:
+    if number == 1:
         return placements
 
     if angle == 360:
@@ -316,8 +319,11 @@ def circ_placements(base_placement, r_distance, tan_distance, axis, center,
 
     Ring `n` sits `n * r_distance` from the centre and carries as many copies
     as fit at `tan_distance` apart, rounded down to a whole multiple of
-    `symmetry`.
+    `symmetry`. `circle_number` counts the rings, the base being the first:
+    0 (or less) is no elements, and 1 is the base alone.
     """
+    if circle_number <= 0:
+        return []
     symmetry = max(1, symmetry)
     lead = (0, 1, 0)
 
