@@ -72,7 +72,9 @@ class PreviewSession:
         # downstream objects included, without touching the undo stack.
         # The document holds one open transaction at a time, so a second
         # session is refused here. A command that opens its own transaction
-        # while this session is open would still replace its snapshot.
+        # while this session is open still replaces its snapshot; `cancel`
+        # then puts the placements back itself, but a commit has no snapshot
+        # left to undo to.
         if self.document in _open_sessions:
             raise RuntimeError(
                 "A preview session is already open on this document; "
@@ -138,6 +140,21 @@ class PreviewSession:
         if not self._active:
             return self.objects
         self.document.abortTransaction()
+        # The abort restores everything when the session's transaction is
+        # still the open one. If a command opened its own meanwhile, that one
+        # replaced it, and the abort cannot reach back to the session's
+        # snapshot: so whatever still differs from the originals is written
+        # back and recomputed, which is at least what the session showed
+        # undone. In the usual case nothing differs and nothing is written.
+        moved = [
+            obj for obj in self._moving
+            if self.document.getObject(obj.Name) is obj
+            and not obj.Placement.isSame(self._originals[obj.Name], 0)
+        ]
+        for obj in moved:
+            obj.Placement = self.original_placement(obj)
+        if moved:
+            self.document.recompute()
         self._end()
         return self.objects
 

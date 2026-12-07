@@ -518,5 +518,55 @@ class TestOneSessionPerDocument(unittest.TestCase):
         self.assertTrue(c.Placement.Base.isEqual(App.Vector(0, 7, 0), 1e-9))
 
 
+class TestCancelAfterAnotherTransaction(unittest.TestCase):
+    """A command that opens its own transaction during a session replaces
+    the session's (the document holds one). Cancel still gives back the
+    placements and the derived state, whatever that command did with its
+    transaction, and adds no undo step of its own."""
+
+    # the same scene: a turned rectangle at x 5, the base of a 2-element array
+    setUp = TestCommitAndCancel.setUp
+    state = TestCommitAndCancel.state
+
+    def other_command(self, end):
+        self.doc.openTransaction("Other")
+        if end:
+            getattr(self.doc, end)()
+
+    def cancelled_after(self, end):
+        s = begin_preview([self.a])
+        s.move(App.Vector(10, 0, 0))
+        self.other_command(end)
+        s.cancel()
+        self.assertEqual(self.state(), self.before)
+        self.assertEqual(self.doc.recompute(), 0)  # nothing left behind
+
+    def test_the_other_transaction_was_aborted(self):
+        self.cancelled_after("abortTransaction")
+        self.assertEqual(self.doc.UndoNames, self.undo_before)
+
+    def test_the_other_transaction_was_committed(self):
+        self.cancelled_after("commitTransaction")
+        self.assertEqual(self.doc.UndoNames, self.undo_before + ["Other"])
+
+    def test_the_other_transaction_is_still_open(self):
+        self.cancelled_after(None)
+        self.assertEqual(self.doc.UndoNames, self.undo_before)
+
+    def test_the_array_still_follows_its_base_afterwards(self):
+        self.cancelled_after("abortTransaction")
+        self.a.Placement = App.Placement(App.Vector(0, 0, 7), App.Rotation())
+        self.doc.recompute()
+        self.assertEqual([round(p.Base.z, 9) for p in self.arr.PlacementList], [7, 7])
+
+    def test_a_usual_cancel_writes_nothing_back(self):
+        s = begin_preview([self.a])
+        s.move(App.Vector(10, 0, 0))
+        recomputes = self.doc.recompute_count
+        s.cancel()
+        self.assertEqual(self.doc.recompute_count, recomputes)
+        self.assertEqual(self.state(), self.before)
+
+
 if __name__ == "__main__":
     unittest.main()
