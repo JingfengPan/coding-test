@@ -61,6 +61,40 @@ export function copyShape(shape) {
   };
 }
 
+/** Furthest a nudged copy may reach on the sheet, in normalized units. */
+const NUDGE_MAX = 0.999;
+
+/**
+ * How far to nudge a same-sheet paste so it is visible, per axis. The copy
+ * moves as ONE rigid piece -- outer ring and voids by the same amount -- so
+ * it measures exactly what the original measured. It goes `offset` down and
+ * right when that keeps it on the sheet, up or left when that does instead,
+ * and otherwise as far as the sheet allows (0 for a shape spanning the
+ * axis). Clamping each vertex separately would squash a shape near an edge
+ * and quietly change its quantity.
+ */
+function nudgeFor(rings, offset) {
+  const axis = (i) => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const ring of rings) {
+      for (const v of ring) {
+        lo = Math.min(lo, v[i]);
+        hi = Math.max(hi, v[i]);
+      }
+    }
+    if (!Number.isFinite(lo)) return 0;
+    if (hi + offset <= NUDGE_MAX) return offset;   // the usual case
+    if (lo - offset >= 0) return -offset;          // against the far edge
+    // too wide for a full nudge either way: use the larger gap left
+    const after = NUDGE_MAX - hi;
+    const before = lo;
+    if (after <= 0 && before <= 0) return 0;
+    return after >= before ? after : -before;
+  };
+  return [axis(0), axis(1)];
+}
+
 /**
  * Drop clipboard entries onto a sheet.
  *
@@ -73,18 +107,11 @@ export function pasteShapes(clipboard, target, conditions, offset = 0.03) {
   const conds = new Map((conditions || []).map((c) => [c.id, c]));
   return (clipboard || []).map((entry) => {
     const sameSheet = entry.from_sheet === target.sheet_id;
-    const verts = entry.verts_norm.map(([x, y]) =>
-      sameSheet
-        ? [Math.min(0.999, x + offset), Math.min(0.999, y + offset)]
-        : [x, y],
-    );
-    const voids = (entry.verts_norm_voids || []).map((ring) =>
-      ring.map(([x, y]) =>
-        sameSheet
-          ? [Math.min(0.999, x + offset), Math.min(0.999, y + offset)]
-          : [x, y],
-      ),
-    );
+    const rings = [entry.verts_norm, ...(entry.verts_norm_voids || [])];
+    const [dx, dy] = sameSheet ? nudgeFor(rings, offset) : [0, 0];
+    const move = (ring) => ring.map(([x, y]) => [x + dx, y + dy]);
+    const verts = move(entry.verts_norm);
+    const voids = (entry.verts_norm_voids || []).map(move);
     const shape = {
       id: mintId("shp"),
       sheet_id: target.sheet_id,
