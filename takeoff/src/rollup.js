@@ -20,7 +20,7 @@
 // export keys must remain stable.
 
 import { round2 } from "./num.js";
-import { resolveWallHeight } from "./pricing.js";
+import { resolveWallHeight, isMeasured } from "./pricing.js";
 
 /** Add one shape's contribution into an accumulator, by role. */
 export function accumulateRole(acc, shape) {
@@ -155,28 +155,32 @@ export function grandTotals(rows) {
 /**
  * Every wall and linear run of ONE condition, in draw order, so an estimator
  * can check a total the way they built it -- line by line. Pure: reads the
- * stored `computed` metrics, never re-measures.
+ * stored `computed` metrics, never re-measures. A row that has not been
+ * measured yet (its sheet has no scale) says so with `measured: false` and
+ * null quantities, rather than a 0 that would read as measured.
  */
 export function measurementBreakdown(shapes, conditionId, cond) {
   const rows = [];
   for (const s of shapes || []) {
     if (!s || s.condition_id !== conditionId) continue;
     const c = s.computed || {};
+    const unmeasured = isMeasured(s) ? {} : { measured: false };
     if (s.measure_role === "linear") {
       const vert = Number(c.vertical_lf) || 0;
       rows.push({
         n: rows.length + 1, id: s.id, role: "linear",
-        lf: c.perimeter_lf || 0, h: 0, sf: 0,
+        lf: c.perimeter_lf ?? null, h: 0, sf: 0,
         ...(vert > 0 ? { plan: Number(c.plan_lf) || 0, vert } : {}),
+        ...unmeasured,
       });
     } else if (s.measure_role === "surface_area") {
-      const lf = c.perimeter_lf || 0;
       // the height the area was priced at, by the pricer's own rule -- a
       // stated 0 is quoted as 0, not as the condition's height
       const { height_ft: h, source } = resolveWallHeight(s, cond);
       rows.push({
         n: rows.length + 1, id: s.id, role: "wall",
-        lf, h, sf: c.area_sf ?? lf * h, height_source: source,
+        lf: c.perimeter_lf ?? null, h, sf: c.area_sf ?? null, height_source: source,
+        ...unmeasured,
       });
     }
   }

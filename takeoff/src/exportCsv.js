@@ -5,7 +5,7 @@
 // system; the engine's internals stay in feet.
 
 import { round2 } from "./num.js";
-import { resolveWallHeight } from "./pricing.js";
+import { resolveWallHeight, isMeasured } from "./pricing.js";
 import { areaVal, areaUnit, lenVal, lenUnit, heightVal, heightUnit } from "./units.js";
 
 /** RFC-4180 field escaping. */
@@ -62,13 +62,16 @@ export function wallScheduleToCsv(shapes, conditions, { units = "imperial" } = {
     const cond = condById.get(s.condition_id);
     const c = s.computed || {};
     const { height_ft, source } = resolveWallHeight(s, cond);
+    // a wall not measured yet (its sheet has no scale) leaves its length and
+    // area cells empty: a 0 there would be summed as a measured 0
+    const measured = isMeasured(s);
     out.push(row([
       s.sheet_id,
       cond?.finish_tag || "",
       s.label || "",
-      round2(lenVal(Number(c.perimeter_lf) || 0, units)),
+      measured ? round2(lenVal(Number(c.perimeter_lf) || 0, units)) : "",
       round2(heightVal(height_ft, units)),
-      round2(areaVal(Number(c.area_sf) || 0, units)),
+      measured ? round2(areaVal(Number(c.area_sf) || 0, units)) : "",
       source === "override" ? "wall" : "condition",
     ]));
   }

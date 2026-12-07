@@ -10,6 +10,7 @@
 
 import { ringMetrics, runLength, ringWithVoidsMetrics, toPixels } from "./geometry.js";
 import { numOrNull } from "./num.js";
+import { isDimensional } from "./model.js";
 
 /**
  * The vertical legs a linear run carries: rise and drop, in feet.
@@ -84,14 +85,21 @@ export function wallHeightFt(shape, cond) {
 /**
  * Price one shape against one sheet's scale.
  *
+ * A sheet with no usable scale (null, 0, negative, not a number) cannot
+ * price a dimension: the shape gets NO dimensional quantities, not zeros.
+ * Nothing was measured, and a 0 would read as a measured 0 everywhere --
+ * the readout, the reports, and the load-time heal, which would then never
+ * price it once the sheet has a scale. A count needs no scale.
+ *
  * @returns {{ area_sf?: number, perimeter_lf?: number, count?: number,
  *             plan_lf?: number, vertical_lf?: number }}
  */
 export function priceShape(shape, dims, feetPerPx, cond) {
-  const pts = toPixels(shape.verts_norm, dims);
-  const u = Number(feetPerPx) || 0;
-
   if (shape.measure_role === "count") return { count: 1 };
+
+  const u = Number(feetPerPx);
+  if (!Number.isFinite(u) || u <= 0) return {};
+  const pts = toPixels(shape.verts_norm, dims);
 
   if (shape.measure_role === "surface_area") {
     const h = wallHeightFt(shape, cond);
@@ -131,28 +139,39 @@ export function priceShape(shape, dims, feetPerPx, cond) {
 }
 
 /**
+ * True when the shape carries the number its role feeds the summers -- 0
+ * included: a measured 0 is a number. False when it has not been measured
+ * (e.g. it was traced before its sheet had a scale).
+ */
+export function isMeasured(shape) {
+  const c = shape?.computed || {};
+  switch (shape?.measure_role) {
+    case "count":
+      return c.count != null;
+    case "floor_area":
+    case "deduct":
+    case "surface_area":
+      // a wall at a stated height of 0 has a measured area of 0
+      return c.area_sf != null;
+    case "linear":
+      return c.perimeter_lf != null;
+    default:
+      return false;
+  }
+}
+
+/** The fewest vertices each role can be priced from. */
+const MIN_VERTS = { count: 1, floor_area: 3, deduct: 3, surface_area: 2, linear: 2 };
+/**
  * True when the shape is missing the number its role feeds the summers, and
  * carries enough vertices to price honestly (a malformed ring stays unpriced
  * rather than guessed).
  */
 export function needsMetrics(shape) {
-  const c = shape.computed || {};
-  const n = shape.verts_norm?.length || 0;
-  switch (shape.measure_role) {
-    case "count":
-      return c.count == null;
-    case "floor_area":
-    case "deduct":
-      return c.area_sf == null && n >= 3;
-    case "surface_area":
-      // a wall at a stated height of 0 has a measured area of 0: that is a
-      // number, not a gap, and it must not be re-priced at load
-      return c.area_sf == null && n >= 2;
-    case "linear":
-      return c.perimeter_lf == null && n >= 2;
-    default:
-      return false;
-  }
+  const need = MIN_VERTS[shape.measure_role];
+  if (need === undefined) return false;
+  if (shape.measure_role === "count") return !isMeasured(shape);
+  return !isMeasured(shape) && (shape.verts_norm?.length || 0) >= need;
 }
 
 /**
@@ -162,6 +181,11 @@ export function needsMetrics(shape) {
  */
 export function describeShape(shape, cond, fmt = {}) {
   const tag = cond?.finish_tag || "(untagged)";
+  // a dimension nobody has measured yet (its sheet has no scale) is said so,
+  // never shown as 0.00
+  if (isDimensional(shape) && !isMeasured(shape)) {
+    return `${tag} - not measured yet`;
+  }
   const c = shape.computed || {};
   const n2 = fmt.n2 || ((v) => (Number(v) || 0).toFixed(2));
   const area = n2(c.area_sf || 0);
