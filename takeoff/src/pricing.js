@@ -68,6 +68,14 @@ export function resolveWallHeight(shape, cond) {
   return { height_ft: fromCond != null && fromCond > 0 ? fromCond : 0, source: "condition" };
 }
 
+/**
+ * How a report tells a person where a wall's height came from. The record
+ * says "override"; a reader wants to know it is the wall's own.
+ */
+export function heightSourceLabel(source) {
+  return source === "override" ? "wall height" : "condition height";
+}
+
 /** The height, in feet, a wall is quantified at. See `resolveWallHeight`. */
 export function wallHeightFt(shape, cond) {
   return resolveWallHeight(shape, cond).height_ft;
@@ -164,8 +172,10 @@ export function describeShape(shape, cond, fmt = {}) {
     case "deduct":
       return `${tag} - -${area} SF deduct`;
     case "surface_area": {
-      const h = (numOrNull(shape.height_ft) ?? Number(cond?.height_ft)) || 0;
-      return `${tag} - ${area} SF wall (${lf} LF x ${n2(h)} ft)`;
+      // the height the area was priced at, from the same rule the pricer
+      // used, and where it came from
+      const { height_ft, source } = resolveWallHeight(shape, cond);
+      return `${tag} - ${area} SF wall (${lf} LF x ${n2(height_ft)} ft, ${heightSourceLabel(source)})`;
     }
     case "linear":
       return `${tag} - ${lf} LF${Number(c.area_sf) > 0 ? ` - ${area} SF border` : ""}`;
