@@ -159,3 +159,55 @@ test("everything commit accepts reaches the roll-up and survives a reload", () =
   assert.deepEqual(notes, []);
   assert.deepEqual(again.report().totals, after);
 });
+
+// -- what commit reports about a wall ------------------------------------------
+
+test("committing a wall reports the height its area was priced at, and whose it is", () => {
+  const session = load();
+  const zero = session.commit_measurement({
+    sheet_id: "A101", condition_id: "c-wall", measure_role: "surface_area",
+    verts_norm: wallVerts, height_ft: 0,
+  });
+  assert.equal(zero.height_ft, 0);
+  assert.equal(zero.height_source, "override");
+  assert.equal(zero.computed.area_sf, 0);
+
+  const own = session.commit_measurement({
+    sheet_id: "A101", condition_id: "c-wall", measure_role: "surface_area",
+    verts_norm: wallVerts, height_ft: 12,
+  });
+  assert.equal(own.height_ft, 12);
+  assert.equal(own.height_source, "override");
+  assert.equal(own.computed.area_sf, +(own.computed.perimeter_lf * 12).toFixed(2));
+
+  const follows = session.commit_measurement({
+    sheet_id: "A101", condition_id: "c-wall", measure_role: "surface_area", verts_norm: wallVerts,
+  });
+  assert.equal(follows.height_ft, 9);
+  assert.equal(follows.height_source, "condition");
+  assert.equal(follows.computed.area_sf, +(follows.computed.perimeter_lf * 9).toFixed(2));
+});
+
+test("what commit reports about a wall is what list_measurements shows for it", () => {
+  const session = load();
+  for (const height_ft of [0, 12, undefined]) {
+    const res = session.commit_measurement({
+      sheet_id: "A101", condition_id: "c-wall", measure_role: "surface_area",
+      verts_norm: wallVerts, height_ft,
+    });
+    const row = session.list_measurements().find((r) => r.id === res.id);
+    assert.deepEqual(
+      { computed: res.computed, height_ft: res.height_ft, height_source: res.height_source },
+      { computed: row.computed, height_ft: row.height_ft, height_source: row.height_source },
+      `height_ft ${height_ft}`,
+    );
+  }
+});
+
+test("committing anything but a wall reports what it always did", () => {
+  const session = load();
+  const res = session.commit_measurement({
+    sheet_id: "A101", condition_id: "c-floor", measure_role: "floor_area", verts_norm: floorVerts,
+  });
+  assert.deepEqual(Object.keys(res).sort(), ["computed", "id"]);
+});

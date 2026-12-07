@@ -119,6 +119,8 @@ export class Session {
    * Record one measurement. `height_ft` (internal FEET, as the name says) is
    * a wall's own height and is accepted only on a wall; 0 is a height.
    * Leaving it out, or passing null, puts the wall on its condition's height.
+   * Returns `{ id, computed }`; for a wall also `height_ft` (feet) and
+   * `height_source`, the height its area was priced at.
    */
   commit_measurement({ sheet_id, condition_id, measure_role, verts_norm, label, height_ft }) {
     const sheet = this.sheet(sheet_id);
@@ -163,6 +165,9 @@ export class Session {
     };
     shape.computed = priceShape(shape, sheet.dims, sheet.feet_per_px, cond);
     this.shapes.push(shape);
+    // a wall reports the height its area was priced at, and whose it is,
+    // as every other operation that reports a wall does
+    if (measure_role === "surface_area") return this.wallResult(shape);
     return { id: shape.id, computed: shape.computed };
   }
 
