@@ -1,7 +1,7 @@
 """The preview session.
 
-These cover what the session already does. The feature is not finished --
-see TASK_SPECIFICATION.md.
+The first class covers what the part-built session already did; the
+others state what the brief owes.
 """
 
 import unittest
@@ -289,6 +289,85 @@ class TestCommitAndCancel(unittest.TestCase):
         s.cancel()
         self.assertEqual(self.state(), self.before)
         self.assertEqual(self.doc.UndoNames, self.undo_before)
+
+
+class TestOneObjectIsASetOfOne(unittest.TestCase):
+    """Passing one object and passing a list holding just it do the same
+    thing, a group included: a group stands for itself and its contents."""
+
+    def build(self):
+        """A fresh document: a group holding a rectangle and a nested group
+        holding another; a rectangle outside the groups; an array of the
+        inner rectangle."""
+        from draftmake.make_array import make_ortho_array
+        doc = App.newDocument("test")
+        App.ActiveDocument = doc
+        outer = doc.addObject("App::DocumentObjectGroup", "Outer")
+        inner = doc.addObject("App::DocumentObjectGroup", "Inner")
+        a = make_rectangle(10, 5, doc=doc)
+        b = make_rectangle(4, 4, doc=doc)
+        loose = make_rectangle(2, 2, doc=doc)
+        outer.addObject(a)
+        outer.addObject(inner)
+        inner.addObject(b)
+        arr = make_ortho_array(b, n_x=2, n_y=1, n_z=1, doc=doc)
+        doc.recompute()
+        return doc, {"outer": outer, "inner": inner, "a": a, "b": b, "loose": loose, "arr": arr}
+
+    def run_session(self, pick, end):
+        """Preview a move and a rotation over `pick(objs)`, end the session,
+        and return what the session held and the document's state."""
+        doc, objs = self.build()
+        s = begin_preview(pick(objs))
+        s.move(App.Vector(3, 0, 0))
+        s.rotate(30, App.Vector(1, 1, 0))
+        held = sorted(o.Name for o in s.objects)
+        shown = self.state(objs)
+        getattr(s, end)()
+        return held, shown, self.state(objs), list(doc.UndoNames)
+
+    @staticmethod
+    def state(objs):
+        out = {k: _exact(o.Placement) for k, o in objs.items()}
+        out["list"] = [_exact(p) for p in objs["arr"].PlacementList]
+        return out
+
+    def assertSameAsList(self, name):
+        for end in ("commit", "cancel"):
+            single = self.run_session(lambda o: o[name], end)
+            listed = self.run_session(lambda o: [o[name]], end)
+            self.assertEqual(single, listed, f"{name}, {end}")
+
+    def test_a_group_behaves_like_a_list_holding_it(self):
+        self.assertSameAsList("outer")
+
+    def test_a_nested_group_behaves_like_a_list_holding_it(self):
+        self.assertSameAsList("inner")
+
+    def test_a_plain_object_behaves_like_a_list_holding_it(self):
+        self.assertSameAsList("loose")
+
+    def test_an_array_behaves_like_a_list_holding_it(self):
+        self.assertSameAsList("arr")
+
+    def test_a_group_previews_everything_inside_it(self):
+        doc, objs = self.build()
+        s = begin_preview(objs["outer"])
+        self.assertEqual(sorted(o.Name for o in s.objects),
+                         sorted(objs[k].Name for k in ("outer", "inner", "a", "b")))
+        s.move(App.Vector(0, 0, 9))
+        for k in ("a", "b"):
+            self.assertTrue(objs[k].Placement.Base.isEqual(App.Vector(0, 0, 9), 1e-9), k)
+        self.assertTrue(objs["loose"].Placement.Base.isEqual(App.Vector(), 1e-9))
+        s.cancel()
+
+    def test_cancelling_a_group_puts_its_contents_back(self):
+        doc, objs = self.build()
+        before = self.state(objs)
+        s = begin_preview(objs["outer"])
+        s.move(App.Vector(0, 0, 9))
+        s.cancel()
+        self.assertEqual(self.state(objs), before)
 
 
 class TestOneSessionPerDocument(unittest.TestCase):

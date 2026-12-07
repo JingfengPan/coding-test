@@ -14,9 +14,12 @@ A `PreviewSession` holds a transformation over a set of objects. While the
 session is open the document shows the transformed state; `commit` makes it
 permanent as a single undoable step and `cancel` puts everything back.
 
-STATUS: partially implemented. The session shows and commits a single
-transformation over a plain list of objects. See TASK_SPECIFICATION.md for
-the behaviour that is still owed.
+A session holds one transformation, measured from the placements the
+objects had when it opened; a new one replaces the last. The session runs
+inside one document transaction, opened before anything is shown, so commit
+keeps exactly what was shown and cancel aborts back to the document as it
+was. One object is a set of one, and a group stands for its contents.
+A document has at most one open session.
 """
 
 import weakref
@@ -37,10 +40,11 @@ class PreviewSession:
     """A transformation shown over a set of objects before it is committed."""
 
     def __init__(self, objects, label="Preview"):
-        if isinstance(objects, list):
-            self.objects = utils.filter_objects(utils.get_group_contents(objects))
-        else:
-            self.objects = [objects]
+        # One object is a set of one, as in Move: a group, alone or in a
+        # list, stands for itself and everything inside it.
+        if not isinstance(objects, list):
+            objects = [objects]
+        self.objects = utils.filter_objects(utils.get_group_contents(objects))
 
         if not self.objects:
             raise ValueError("A preview needs at least one object.")
