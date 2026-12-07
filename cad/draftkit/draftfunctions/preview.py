@@ -52,7 +52,14 @@ class PreviewSession:
         self.label = label
         self.document = self.objects[0].Document
         self.transform = App.Placement()
-        self._originals = {obj.Name: App.Placement(obj.Placement) for obj in self.objects}
+        # What is transformed is what Move and Rotate transform: a group
+        # stands for its contents, which are in the set already, and its own
+        # Placement is left alone (a real App::DocumentObjectGroup has none).
+        self._moving = [
+            obj for obj in self.objects
+            if not obj.isDerivedFrom("App::DocumentObjectGroup") and hasattr(obj, "Placement")
+        ]
+        self._originals = {obj.Name: App.Placement(obj.Placement) for obj in self._moving}
         # The session's one transaction opens before anything is shown, so
         # its snapshot is the document as it was: committing makes the whole
         # session one undo step back to that state, and cancelling aborts it,
@@ -80,8 +87,8 @@ class PreviewSession:
         return App.Placement(self._originals[obj.Name])
 
     def placements(self):
-        """What the preview is currently showing, per object."""
-        return {obj.Name: App.Placement(obj.Placement) for obj in self.objects}
+        """What the preview is currently showing, per transformed object."""
+        return {obj.Name: App.Placement(obj.Placement) for obj in self._moving}
 
     # -- driving the preview ----------------------------------------------
     def set_transform(self, placement):
@@ -93,7 +100,7 @@ class PreviewSession:
         """
         self._check_active()
         self.transform = App.Placement(placement)
-        for obj in self.objects:
+        for obj in self._moving:
             obj.Placement = self.transform * self.original_placement(obj)
         self.document.recompute()
         return self

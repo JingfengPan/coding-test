@@ -370,6 +370,70 @@ class TestOneObjectIsASetOfOne(unittest.TestCase):
         self.assertEqual(self.state(objs), before)
 
 
+class TestAGroupIsMovedLikeDraftMoveMovesIt(unittest.TestCase):
+    """What a session commits is what Draft Move or Rotate would have done.
+    A group stands for its contents: they move, the group's own Placement
+    does not (a real App::DocumentObjectGroup has none)."""
+
+    def build(self):
+        doc = App.newDocument("test")
+        App.ActiveDocument = doc
+        g = doc.addObject("App::DocumentObjectGroup", "G")
+        # a group placement that is not the identity, so a moved one shows
+        g.Placement = App.Placement(App.Vector(1, 2, 3), App.Rotation(App.Vector(0, 0, 1), 10))
+        a = make_rectangle(10, 5, doc=doc)
+        a.Placement = App.Placement(App.Vector(5, 0, 0), App.Rotation(App.Vector(1, 0, 0), 30))
+        g.addObject(a)
+        doc.recompute()
+        return doc, g, a
+
+    @staticmethod
+    def state(g, a):
+        return _exact(g.Placement), _exact(a.Placement)
+
+    def test_the_group_stays_put_while_its_contents_move(self):
+        doc, g, a = self.build()
+        group_before = _exact(g.Placement)
+        s = begin_preview(g)
+        s.move(App.Vector(7, 0, 0))
+        self.assertEqual(_exact(g.Placement), group_before)
+        self.assertTrue(a.Placement.Base.isEqual(App.Vector(12, 0, 0), 1e-9))
+        s.commit()
+        self.assertEqual(_exact(g.Placement), group_before)
+
+    def test_a_committed_move_equals_draft_move(self):
+        from draftfunctions.move import move
+        doc, g, a = self.build()
+        move([g], App.Vector(7, -4, 3))
+        want, selected = self.state(g, a), [o.Name for o in gui_utils.get_selection()]
+        doc, g, a = self.build()
+        s = begin_preview([g])
+        s.move(App.Vector(7, -4, 3))
+        s.commit()
+        self.assertEqual(self.state(g, a), want)
+        self.assertEqual([o.Name for o in gui_utils.get_selection()], selected)
+
+    def test_a_committed_rotation_equals_draft_rotate(self):
+        from draftfunctions.rotate import rotate
+        doc, g, a = self.build()
+        rotate([g], 33, App.Vector(4, 5, 6), App.Vector(1, 2, 3))
+        want = self.state(g, a)
+        doc, g, a = self.build()
+        s = begin_preview([g])
+        s.rotate(33, App.Vector(4, 5, 6), App.Vector(1, 2, 3))
+        s.commit()
+        self.assertEqual(self.state(g, a), want)
+
+    def test_a_session_over_an_empty_group_shows_and_commits_nothing(self):
+        doc = App.newDocument("test")
+        App.ActiveDocument = doc
+        g = doc.addObject("App::DocumentObjectGroup", "G")
+        s = begin_preview(g)
+        s.move(App.Vector(7, 0, 0))
+        s.commit()
+        self.assertTrue(g.Placement.Base.isEqual(App.Vector(), 1e-9))
+
+
 class TestOneSessionPerDocument(unittest.TestCase):
     """A document holds one open transaction, so it can hold one open
     session. A second one is refused, and the refusal changes nothing."""
